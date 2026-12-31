@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 108 108" role="img" aria-label="Island">
+  <rect width="108" height="108" rx="26" fill="#000"/>
+  <path d="M32,50V58M43,40V68M54,32V76M65,45V63M76,49V59" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="6"/>
+</svg>

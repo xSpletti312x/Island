@@ -1,0 +1,3 @@
+<resources>
+ <string name="tap_description">Tap the island in the status bar or on the lock screen. This service only handles touches inside the island. It does not read screen content or perform gestures.</string>
+</resources>
