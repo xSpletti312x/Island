@@ -169,6 +169,7 @@ class IslandService:NotificationListenerService(){
   val large=prefs.getBoolean("large",true)
   val y=maxOf(dp(2),center-dp(if(large)22 else 18))
   val safeTop=maxOf(bar,camera?.bottom ?: 0)
+  val cameraX=camera?.centerX() ?: bounds.width()/2
   val extra=runCatching{modes.choose(now,locked,if(locked)null else foreground){activeNotifications?:emptyArray()}}.getOrNull()
   if(!locked && (player!=null || extra!=null || panel!=null))observeBars() else stopObserving()
   val bars=WindowInsets.Type.statusBars()
@@ -184,9 +185,9 @@ class IslandService:NotificationListenerService(){
    if(notice?.kind!=extra.kind)hide()
    if(now>=collapseAt)expanded=false
    notice=extra
-   val stamp=listOf(extra.kind,extra.buttons,extra.open,locked,IslandTap.active,large,expanded,bounds.width(),y,safeTop,accentId,darkMode)
+   val stamp=listOf(extra.kind,extra.buttons,extra.open,locked,IslandTap.active,large,expanded,bounds.width(),y,safeTop,cameraX,accentId,darkMode)
    if(key!=stamp){
-    renderNotice(extra,large,locked,bounds.width(),y,safeTop)
+    renderNotice(extra,large,locked,bounds.width(),y,safeTop,cameraX)
     key=stamp
    }
    val line=if(expanded)extra.title else extra.badge
@@ -214,9 +215,9 @@ class IslandService:NotificationListenerService(){
   val title=info?.title?.toString()?.takeIf {it.isNotBlank()} ?: player.packageName.substringAfterLast('.')
   val artist=info?.subtitle?.toString().orEmpty()
   val compact=expanded && prefs.getBoolean("compact",true)
-  val signature=listOf(accentId,darkMode,compact,locked,IslandTap.active,player.sessionToken,large,expanded,bounds.width(),y,safeTop)
+  val signature=listOf(accentId,darkMode,compact,locked,IslandTap.active,player.sessionToken,large,expanded,bounds.width(),y,safeTop,cameraX)
   if(signature!=key){
-   render(title,artist,large,compact,locked,bounds.width(),y,safeTop)
+   render(title,artist,large,compact,locked,bounds.width(),y,safeTop,cameraX)
    key=signature
   }
   if(wasLive!=live){
@@ -262,7 +263,7 @@ class IslandService:NotificationListenerService(){
   slot.removeAllViews()
   slot.addView(cover,side,side)
  }
- private fun render(title:String,artist:String,large:Boolean,compact:Boolean,locked:Boolean,displayWidth:Int,yPos:Int,safeTop:Int){
+ private fun render(title:String,artist:String,large:Boolean,compact:Boolean,locked:Boolean,displayWidth:Int,yPos:Int,safeTop:Int,cameraX:Int){
   val light=expanded && !darkMode
   val front=if(light)0xff121525.toInt() else Color.WHITE
   val secondary=if(light)0xff505669.toInt() else 0xffc7c9d8.toInt()
@@ -408,16 +409,16 @@ class IslandService:NotificationListenerService(){
    button(android.R.drawable.ic_media_next,"Next"){it.skipToNext()}
    root.addView(controls)
   }
-  attachPanel(root,large,compact,locked,displayWidth,yPos,safeTop)
+  attachPanel(root,large,compact,locked,displayWidth,yPos,safeTop,cameraX)
   wave=bars;toggle=middle;updateControls=bind
   song=heading; lyric=subtitle; coverSlot=slot
  }
- private fun attachPanel(root:LinearLayout,large:Boolean,compact:Boolean,locked:Boolean,displayWidth:Int,yPos:Int,safeTop:Int){
+ private fun attachPanel(root:LinearLayout,large:Boolean,compact:Boolean,locked:Boolean,displayWidth:Int,yPos:Int,safeTop:Int,cameraX:Int){
   val tap=if(expanded && !locked)null else IslandTap.active?.getSystemService(WINDOW_SERVICE) as? WindowManager
   val layer=if(tap==null) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-  val desired=dp(if(compact)304 else if(expanded) (if(large)400 else 340) else (if(large)168 else 132))
-  val placement=IslandPlacement.place(displayWidth,desired,expanded,dp(12),dp(10),dp(90),dp(116),dp(116))
+  val desired=dp(if(compact)304 else if(expanded) (if(large)400 else 340) else (if(large)148 else 126))
+  val placement=IslandPlacement.place(displayWidth,desired,expanded,dp(12),cameraX,dp(96),dp(132),dp(116))
   val params=WindowManager.LayoutParams(placement.width,-2,
    layer,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -448,7 +449,7 @@ class IslandService:NotificationListenerService(){
   }
  }
 
- private fun renderNotice(data:Notice,large:Boolean,locked:Boolean,displayWidth:Int,yPos:Int,safeTop:Int){
+ private fun renderNotice(data:Notice,large:Boolean,locked:Boolean,displayWidth:Int,yPos:Int,safeTop:Int,cameraX:Int){
   val light=expanded && !darkMode
   val front=if(light)0xff131622.toInt() else Color.WHITE
   val hue=if(light)accent else peach
@@ -508,7 +509,7 @@ class IslandService:NotificationListenerService(){
    }
    if(names.isNotEmpty())root.addView(actions)
   }
-  attachPanel(root,large,expanded,locked,displayWidth,yPos,safeTop)
+  attachPanel(root,large,expanded,locked,displayWidth,yPos,safeTop,cameraX)
   noticeTitle=text;noticeDetail=detail
  }
 }

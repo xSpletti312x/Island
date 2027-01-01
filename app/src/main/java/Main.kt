@@ -117,7 +117,7 @@ class Main:Activity(){
    addView(Space(this@Main),LinearLayout.LayoutParams(0,1,1f))
    addView(title("▂▅▇▃",13,peach))
   }
-  hero.addView(capsule,dp(if(wide)168 else 132),dp(if(wide)44 else 36))
+  hero.addView(capsule,dp(if(wide)148 else 126),dp(if(wide)44 else 36))
   hero.addView(title(when{
    !prefs.getBoolean("on",true)->"Island is off"
    !ready->"Finish setup"
@@ -220,7 +220,7 @@ class Main:Activity(){
    add(filterInfo!!)
   }
   if(ready)permissions()
-  add(label("Island 2.0.8  ·  Processed on this device",13,sub).apply{gravity=Gravity.CENTER},24)
+  add(label("Island 2.0.9  ·  Processed on this device",13,sub).apply{gravity=Gravity.CENTER},24)
   setContentView(screen)
   screen.post{screen.scrollTo(0,old)}
  }

@@ -2,11 +2,17 @@
 
 Island puts playback controls, directions, calls and countdowns around the front camera. Tap the island to expand it. The app runs on Android 11 and newer without a server or a separate companion app.
 
-**Version 2.0.8** · [PolyForm Noncommercial 1.0.0](LICENSE) · [Privacy](PRIVACY.md) · [Test guide](REVIEW.md) · [Third-party notices](THIRD_PARTY.md)
+**Version 2.0.9** · [PolyForm Noncommercial 1.0.0](LICENSE) · [Privacy](PRIVACY.md) · [Test guide](REVIEW.md) · [Third-party notices](THIRD_PARTY.md)
 
 ## License and reuse
 
 Starting with version 2.0.8, the original project is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may study, modify, distribute and incorporate the code into your own projects for noncommercial purposes, subject to the license terms and required notices. Commercial use requires separate permission from the copyright holder. This is source-available software; it is not an OSI-approved open-source license. Copies of earlier versions received under the MIT license retain their original license. Third-party components retain their respective licenses.
+
+## Changes in 2.0.9
+
+- Center the collapsed island around the actual camera cutout, with equal left and right extent.
+- Reduce default compact widths to reserve more status bar space.
+- The fullscreen rule remains unchanged. Orion Store hides the status bar by default; turn off Full screen in its visual settings to keep Island visible.
 
 ## Changes in 2.0.8
 
