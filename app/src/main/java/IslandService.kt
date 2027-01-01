@@ -416,11 +416,14 @@ class IslandService:NotificationListenerService(){
   val tap=if(expanded && !locked)null else IslandTap.active?.getSystemService(WINDOW_SERVICE) as? WindowManager
   val layer=if(tap==null) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-  val params=WindowManager.LayoutParams(minOf(displayWidth-dp(24),dp(if(compact)304 else if(expanded) (if(large)400 else 340) else (if(large)168 else 132))),-2,
+  val desired=dp(if(compact)304 else if(expanded) (if(large)400 else 340) else (if(large)168 else 132))
+  val placement=IslandPlacement.place(displayWidth,desired,expanded,dp(12),dp(10),dp(90),dp(116),dp(116))
+  val params=WindowManager.LayoutParams(placement.width,-2,
    layer,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
    PixelFormat.TRANSLUCENT).apply {
     gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL
+    x=placement.x
     setFitInsetsTypes(0)
     layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
     y=if(expanded)maxOf(safeTop+dp(4),yPos) else yPos

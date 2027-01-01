@@ -220,7 +220,7 @@ class Main:Activity(){
    add(filterInfo!!)
   }
   if(ready)permissions()
-  add(label("Island 2.0.6  ·  Processed on this device",13,sub).apply{gravity=Gravity.CENTER},24)
+  add(label("Island 2.0.8  ·  Processed on this device",13,sub).apply{gravity=Gravity.CENTER},24)
   setContentView(screen)
   screen.post{screen.scrollTo(0,old)}
  }
