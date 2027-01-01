@@ -4,6 +4,16 @@ Island puts playback controls, directions, calls and countdowns around the front
 
 **Version 2.0.9** · [PolyForm Noncommercial 1.0.0](LICENSE) · [Privacy](PRIVACY.md) · [Test guide](REVIEW.md) · [Third-party notices](THIRD_PARTY.md)
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/dark-theme.png" width="180" alt="dark theme">
+  <img src="docs/screenshots/light-theme.png" width="180" alt="light theme">
+  <img src="docs/screenshots/violet-theme.png" width="180" alt="violet theme">
+  <img src="docs/screenshots/playback-settings.png" width="180" alt="playback settings">
+  <img src="docs/screenshots/expanded-player.png" width="180" alt="expanded player">
+</p>
+
 ## License and reuse
 
 Starting with version 2.0.8, the original project is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may study, modify, distribute and incorporate the code into your own projects for noncommercial purposes, subject to the license terms and required notices. Commercial use requires separate permission from the copyright holder. This is source-available software; it is not an OSI-approved open-source license. Copies of earlier versions received under the MIT license retain their original license. Third-party components retain their respective licenses.
