@@ -18,5 +18,7 @@ fun checkPlacement(){
    }
   }
  }
- println("Symmetric camera placement checks passed")
+ for(w in -2..30)check(place(w,148).width>=1)
+ check(place(400,-1).width==1)
+ println("Symmetric camera placement and narrow display checks passed")
 }

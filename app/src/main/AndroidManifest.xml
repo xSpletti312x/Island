@@ -3,7 +3,7 @@
  <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
  <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
- <application android:label="Island" android:icon="@mipmap/launcher" android:roundIcon="@mipmap/launcher" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
+ <application android:label="Island" android:icon="@mipmap/launcher" android:roundIcon="@mipmap/launcher" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.NoActionBar">
   <receiver android:name=".Restore" android:exported="false">
    <intent-filter>
     <action android:name="android.intent.action.BOOT_COMPLETED"/>

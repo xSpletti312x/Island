@@ -19,8 +19,10 @@ fun Context.label(s:String,size:Int,color:Int)=TextView(this).apply {
 }
 val Context.prefs get()=getSharedPreferences("island",0)
 val Context.listener get()=ComponentName(this,IslandService::class.java)
-fun Context.usage()=getSystemService(AppOpsManager::class.java)!!.unsafeCheckOpNoThrow(
+fun Context.usage()=runCatching{
+ getSystemService(AppOpsManager::class.java)?.unsafeCheckOpNoThrow(
  AppOpsManager.OPSTR_GET_USAGE_STATS,applicationInfo.uid,packageName)==AppOpsManager.MODE_ALLOWED
+}.getOrDefault(false)
 val Context.darkMode get()=when(prefs.getInt("mode",2)){
  1->false
  2->true
@@ -52,7 +54,7 @@ class Main:Activity(){
   val screen=ScrollView(this)
   page=screen
   screen.setBackgroundColor(Color.parseColor(if(dark)(if(accentId==MONO)"#000000" else "#080A12") else (if(accentId==MONO)"#F3F3F3" else "#F1F3FA")))
-  val stack=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+  val stack=SecureLayout(this).apply{orientation=LinearLayout.VERTICAL}
   screen.addView(stack)
   screen.setOnApplyWindowInsetsListener{_,i->
    val b=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -98,10 +100,10 @@ class Main:Activity(){
    }
    line.addView(toggle);line.setOnClickListener{toggle.toggle()};addView(line)
   }
-  val media=getSystemService(NotificationManager::class.java)!!.isNotificationListenerAccessGranted(listener)
-  val overlay=Settings.canDrawOverlays(this)
+  val media=runCatching{getSystemService(NotificationManager::class.java)?.isNotificationListenerAccessGranted(listener)==true}.getOrDefault(false)
+  val overlay=runCatching{Settings.canDrawOverlays(this)}.getOrDefault(false)
   val stats=usage()
-  val ready=media && overlay && stats
+  val ready=media && overlay
   val phone=checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE)==0
   add(title("Island",36),0)
   val hero=NeonPanel(this,dark,accent,true).apply{
@@ -149,10 +151,10 @@ class Main:Activity(){
     }
     group.addView(line)
    }
-   link("Notification access","Detects media, calls and navigation updates.",media,Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS,Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+   link("Notification access","Android grants broad notification access. Island processes only supported activity data locally.",media,Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS,Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
    link("Display over other apps","Shows the island around the camera cutout.",overlay,Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
-   link("Usage access","Detects when you leave your music app.",stats,Settings.ACTION_USAGE_ACCESS_SETTINGS,Settings.ACTION_USAGE_ACCESS_SETTINGS)
-   link("Island – Tap controls","Tap the island in the status bar and on the lock screen.",IslandTap.active!=null,Settings.ACTION_ACCESSIBILITY_SETTINGS,Settings.ACTION_ACCESSIBILITY_SETTINGS)
+   link("Usage access","Optional. Hides Island while your music app is in the foreground.",stats,Settings.ACTION_USAGE_ACCESS_SETTINGS,Settings.ACTION_USAGE_ACCESS_SETTINGS)
+   link("Island – Tap controls","Tap the island in the status bar. Does not read the screen or perform gestures.",IslandTap.active!=null,Settings.ACTION_ACCESSIBILITY_SETTINGS,Settings.ACTION_ACCESSIBILITY_SETTINGS)
   }
   if(!ready)permissions()
   section("Appearance")
@@ -176,10 +178,10 @@ class Main:Activity(){
    if(prefs.getBoolean("calls",true) && !phone){
     addView(title("Allow phone status access  ›",14,accent).apply{
      setPadding(dp(17),0,dp(15),dp(12));minimumHeight=dp(44)
-     setOnClickListener{requestPermissions(arrayOf(android.Manifest.permission.READ_PHONE_STATE),31)}
+     setOnClickListener{runCatching{requestPermissions(arrayOf(android.Manifest.permission.READ_PHONE_STATE),31)}.onFailure{Toast.makeText(this@Main,"Open Android settings to continue.",0).show()}}
     })
    }
-   option("Navigation","nav",true,"Show directions even when your navigation app is open.",true)
+   option("Navigation","nav",true,"Show active Google Maps directions, even when Maps is open.",true)
    if(prefs.getBoolean("nav",true)){
     val status=label("",13,sub).apply{setPadding(dp(17),0,dp(17),dp(10))}
     addView(status)
@@ -204,14 +206,14 @@ class Main:Activity(){
      }
     })
    }
-   option("Timer","timer",true,"Show active countdowns from clock apps.")
+   option("Timer","timer",true,"Show active countdowns from supported clock apps.")
   }
   section("Playback")
   box().apply{
    option("Large island","large",true,"Use a wider island around the camera.",true)
    option("Compact player","compact",true,"Use a smaller player when you expand the island.")
-   option("Show on lock screen","locked",true,"Anyone can see titles and control playback. Route details stay hidden.")
-   option("Hide media card","filter",false,"Snooze the media notification for one minute at a time.",true)
+   option("Show on lock screen","locked",false,"Opt in to generic activity indicators. Details and Island controls stay hidden until unlocked.")
+   option("Hide media card","filter",false,"Snooze verified media notifications for one minute at a time. Never while locked.",true)
    if(prefs.getBoolean("filter",false))option("All players","filterAll",true,"Turn off to apply only to Square.")
   }
   filterInfo=null
@@ -220,7 +222,7 @@ class Main:Activity(){
    add(filterInfo!!)
   }
   if(ready)permissions()
-  add(label("Island 2.0.9  ·  Processed on this device",13,sub).apply{gravity=Gravity.CENTER},24)
+  add(label("Island 2.0.10  ·  Processed on this device",13,sub).apply{gravity=Gravity.CENTER},24)
   setContentView(screen)
   screen.post{screen.scrollTo(0,old)}
  }

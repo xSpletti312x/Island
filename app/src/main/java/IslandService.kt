@@ -6,6 +6,7 @@ import android.app.usage.*
 import android.graphics.*
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
+import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.*
 import android.provider.Settings
@@ -16,25 +17,31 @@ import android.view.*
 import android.widget.*
 
 class IslandService:NotificationListenerService(){
- private val modes by lazy { Modes(this){wake()} }
+ private val modes by lazy { Modes(this,{wake()},{authorized()}) }
  private var notice:Notice?=null
  private var noticeTitle:TextView?=null
  private var noticeDetail:TextView?=null
  private val snoozer=MediaSnoozer(this)
  override fun onNotificationPosted(sbn:StatusBarNotification){
-  modes.changed()
-  if(sbn.notification.category==Notification.CATEGORY_CALL || sbn.notification.category==Notification.CATEGORY_NAVIGATION || sbn.packageName==Navigation.MAPS)wake()
-  if(connected && current?.packageName==sbn.packageName)runCatching{snoozer.posted(sbn)}
+  if(connected && relevant(sbn)){modes.changed();wake()}
+  if(connected && current?.packageName==sbn.packageName && !isLocked())runCatching{snoozer.posted(sbn)}
  }
  override fun onNotificationRemoved(sbn:StatusBarNotification){
-  modes.changed()
-  if(sbn.notification.category==Notification.CATEGORY_CALL || sbn.notification.category==Notification.CATEGORY_NAVIGATION || sbn.packageName==Navigation.MAPS)wake()
+  if(connected && relevant(sbn)){modes.changed();wake()}
   if(connected)snoozer.removed(sbn)
  }
+ private fun relevant(sbn:StatusBarNotification)=runCatching{
+  if(sbn.user!=android.os.Process.myUserHandle())false else
+   sbn.packageName==Navigation.MAPS ||
+   (sbn.notification.category==Notification.CATEGORY_CALL &&
+    SecurityPolicy.trustedCall(sbn.packageName,getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage,true)) ||
+   SecurityPolicy.trustedTimer(sbn.packageName,true)
+ }.getOrDefault(false)
  private val handler=Handler(Looper.getMainLooper())
  private val manager by lazy {getSystemService(MediaSessionManager::class.java)!!}
  private val wm by lazy {getSystemService(WindowManager::class.java)!!}
  private var current:MediaController?=null
+ private var remembered:MediaSession.Token?=null
  private var owner:WindowManager?=null
  private var panel:LinearLayout?=null
  private var song:TextView?=null
@@ -46,18 +53,19 @@ class IslandService:NotificationListenerService(){
  private var updateControls:((PlaybackState?,Long,Long,String)->Unit)?=null
  private var wave:View?=null
  private var toggle:ImageButton?=null
- private var graceUntil=0L
  private var expanded=false
  private var collapseAt=0L
  private var foreground:String?=null
  private var since=0L
+ private var nextUsageAt=0L
  private var key:List<Any?>?=null
  private var connected=false
  private val tick=object:Runnable{
   override fun run(){
    if(!connected)return
-   val delay=try {refresh()} catch(e:RuntimeException){hide();1500L}
-   handler.postDelayed(this,delay)
+   val delay=try {refresh()} catch(e:RuntimeException){suspendContent(false);1500L}
+   handler.removeCallbacks(this)
+   if(connected)handler.postDelayed(this,delay)
   }
  }
  private fun wake(){
@@ -65,16 +73,43 @@ class IslandService:NotificationListenerService(){
   if(connected)handler.post(tick)
  }
  private val changes=MediaSessionManager.OnActiveSessionsChangedListener {wake()}
+ private fun isLocked()=runCatching{
+  getSystemService(KeyguardManager::class.java)?.isKeyguardLocked!=false
+ }.getOrDefault(true)
+ private fun interactive()=runCatching{getSystemService(PowerManager::class.java)?.isInteractive==true}.getOrDefault(false)
+ private fun notificationAccess()=runCatching{
+  getSystemService(NotificationManager::class.java)?.isNotificationListenerAccessGranted(listener)==true
+ }.getOrDefault(false)
+ private fun authorized(locked:Boolean=isLocked())=SecurityPolicy.enabled(connected,notificationAccess(),
+  runCatching{Settings.canDrawOverlays(this)}.getOrDefault(false),prefs.getBoolean("on",true),interactive(),
+  locked,prefs.getBoolean("locked",false))
+ private fun canAct(root:View)=SecurityPolicy.mayAct(authorized(),!isLocked(),
+  panel===root && root.isAttachedToWindow && root.visibility==View.VISIBLE,true)
+ private fun checkedPlayer(root:View,token:MediaSession.Token?,action:Long):MediaController?{
+  if(token==null || !canAct(root))return null
+  return runCatching{
+   val player=selectSession(manager.getActiveSessions(listener),{it.sessionToken==token},{runCatching{it.playbackState?.state}.getOrNull()})
+    ?:return@runCatching null
+   if(player.sessionToken!=token || current?.sessionToken!=token || !canAct(root) || (player.playbackState?.actions ?: 0L) and action==0L)null else player
+  }.getOrNull()
+ }
+ private val prefChanges=SharedPreferences.OnSharedPreferenceChangeListener{_,name->
+  if(name in setOf("on","locked","calls","nav","timer","phones","filter","filterAll")){
+   if(name=="filter" || name=="filterAll")snoozer.reset()
+   if(!authorized())suspendContent(name=="on")
+   modes.changed();wake()
+  }
+ }
  private val displayEvents=object:BroadcastReceiver(){
   override fun onReceive(context:Context,intent:Intent){
-   since=0;foreground=null
-   if(intent.action==Intent.ACTION_SCREEN_OFF){graceUntil=0L; hide()}
+   since=0;nextUsageAt=0;foreground=null
+   if(intent.action==Intent.ACTION_SCREEN_OFF){suspendContent(false)}
    wake()
   }
  }
  override fun onCreate(){
   super.onCreate()
-  modes.start()
+  prefs.registerOnSharedPreferenceChangeListener(prefChanges)
   val filter=IntentFilter().apply {
    addAction(Intent.ACTION_SCREEN_OFF)
    addAction(Intent.ACTION_SCREEN_ON)
@@ -84,30 +119,43 @@ class IslandService:NotificationListenerService(){
   else registerReceiver(displayEvents,filter)
  }
  override fun onListenerConnected(){
-  connected=true; modes.changed()
+  connected=true;modes.start();modes.changed()
   runCatching {manager.addOnActiveSessionsChangedListener(changes,listener,handler)}
   wake()
  }
  private fun close(){
-  connected=false; stopObserving(); modes.clear(); handler.removeCallbacks(tick);snoozer.reset()
+  connected=false; stopObserving(); modes.stop(); handler.removeCallbacks(tick);snoozer.reset()
   runCatching {manager.removeOnActiveSessionsChangedListener(changes)}
-  hide(); current=null; since=0L; foreground=null
+  hide();current=null;remembered=null;since=0L;nextUsageAt=0L;foreground=null
  }
  override fun onListenerDisconnected(){close();restoreIsland()}
- override fun onDestroy(){modes.stop();unregisterReceiver(displayEvents);close();super.onDestroy()}
+ override fun onDestroy(){prefs.unregisterOnSharedPreferenceChangeListener(prefChanges);runCatching{unregisterReceiver(displayEvents)};close();super.onDestroy()}
  private fun remove(){
-  panel?.let {runCatching {owner?.removeViewImmediate(it)}}
+  panel?.let {view->
+   // Never leave readable/clickable content behind if a vendor WindowManager rejects removal.
+   view.animate().cancel();view.visibility=View.GONE;view.isEnabled=false;view.contentDescription=null
+   view.removeAllViews()
+   runCatching {owner?.removeViewImmediate(view)}
+  }
   wave=null;toggle=null;updateControls=null;dragging=false
   panel=null; song=null; lyric=null; coverSlot=null; coverKey=null; owner=null; key=null
  }
  private fun hide(){remove();expanded=false;notice=null;noticeTitle=null;noticeDetail=null}
+ private fun suspendContent(forgetSession:Boolean){
+  stopObserving();modes.clear();snoozer.reset();hide();current=null;live=false
+  since=0L;nextUsageAt=0L;foreground=null
+  if(forgetSession)remembered=null
+ }
  private fun updateForeground(){
+  val monotonic=SystemClock.elapsedRealtime()
+  if(monotonic<nextUsageAt)return
+  nextUsageAt=monotonic+750L
   val now=System.currentTimeMillis()
-  val start=if(since==0L || since>now || now-since>60000) now-3600000 else since-1000
+  val start=if(since==0L || since>now || now-since>60000) now-60000 else since-1000
   val events=getSystemService(UsageStatsManager::class.java)!!.queryEvents(start,now) ?: return
   val e=UsageEvents.Event()
   while(events.hasNextEvent()){
-   events.getNextEvent(e)
+   if(!events.getNextEvent(e))break
    when(e.eventType){
     UsageEvents.Event.ACTIVITY_RESUMED -> foreground=e.packageName
     UsageEvents.Event.ACTIVITY_PAUSED -> if(foreground==e.packageName)foreground=null
@@ -120,6 +168,7 @@ class IslandService:NotificationListenerService(){
  private fun stopObserving(){
   val view=observer ?: return
   observer=null
+  view.visibility=View.GONE
   view.setOnApplyWindowInsetsListener(null)
   runCatching{wm.removeViewImmediate(view)}
  }
@@ -142,22 +191,21 @@ class IslandService:NotificationListenerService(){
   runCatching{wm.addView(v,lp);observer=v}
  }
  private fun refresh():Long{
-  if(!getSystemService(PowerManager::class.java)!!.isInteractive){
-   stopObserving();modes.clear();hide();since=0;foreground=null;return 30000
+  val locked=isLocked()
+  if(!authorized(locked)){
+   val forget=!prefs.getBoolean("on",true) || !notificationAccess() || !Settings.canDrawOverlays(this)
+   suspendContent(forget)
+   return if(interactive())1000L else 30000L
   }
-  val locked=getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked
-  if(!prefs.getBoolean("on",true) || !Settings.canDrawOverlays(this) ){
-   stopObserving();modes.clear();hide();since=0;foreground=null;current=null;return 1600
-  }
-  if(locked && !prefs.getBoolean("locked",true)){
-   stopObserving();modes.clear();hide();since=0;foreground=null;return 1600
-  }
+  if(locked){expanded=false;dragging=false;foreground=null;snoozer.reset()}
   val now=SystemClock.elapsedRealtime()
   val stats=usage()
-  val sessions=if(stats)runCatching{manager.getActiveSessions(listener)}.getOrNull().orEmpty() else emptyList()
-  val previous=current?.sessionToken
-  val player=selectSession(sessions,{it.sessionToken==previous},{it.playbackState?.state})
-  if(!locked && stats)runCatching{updateForeground()} else foreground=null
+  val sessions=runCatching{manager.getActiveSessions(listener)}.getOrNull().orEmpty()
+  val previous=remembered
+  val player=selectSession(sessions,{it.sessionToken==previous},{runCatching{it.playbackState?.state}.getOrNull()})
+  remembered=player?.sessionToken
+  current=player
+  if(!locked && stats && player!=null)runCatching{updateForeground()}.onFailure{foreground=null} else{foreground=null;since=0;nextUsageAt=0}
   val metrics=wm.currentWindowMetrics
   val bounds=metrics.bounds
   val insets=metrics.windowInsets
@@ -170,22 +218,19 @@ class IslandService:NotificationListenerService(){
   val y=maxOf(dp(2),center-dp(if(large)22 else 18))
   val safeTop=maxOf(bar,camera?.bottom ?: 0)
   val cameraX=camera?.centerX() ?: bounds.width()/2
-  val extra=runCatching{modes.choose(now,locked,if(locked)null else foreground){activeNotifications?:emptyArray()}}.getOrNull()
+  val extra=runCatching{modes.choose(now,locked,if(locked)null else foreground){activeNotifications?:emptyArray()}}.onFailure{modes.clear()}.getOrNull()
   if(!locked && (player!=null || extra!=null || panel!=null))observeBars() else stopObserving()
   val bars=WindowInsets.Type.statusBars()
   val visible=insets.isVisible(bars) && observer?.rootWindowInsets?.isVisible(bars)!=false
   if(fullscreen.hidden(now,locked,visible)){
-   graceUntil=0L
-   current=player
    hide()
    return if(visible)100 else 350
   }
   if(extra!=null){
-   if(player!=null)current=player
    if(notice?.kind!=extra.kind)hide()
    if(now>=collapseAt)expanded=false
    notice=extra
-   val stamp=listOf(extra.kind,extra.buttons,extra.open,locked,IslandTap.active,large,expanded,bounds.width(),y,safeTop,cameraX,accentId,darkMode)
+   val stamp=listOf(extra.kind,extra.sourceKey,extra.buttons,extra.open,locked,IslandTap.active,large,expanded,bounds.width(),y,safeTop,cameraX,accentId,darkMode)
    if(key!=stamp){
     renderNotice(extra,large,locked,bounds.width(),y,safeTop,cameraX)
     key=stamp
@@ -196,14 +241,12 @@ class IslandService:NotificationListenerService(){
    return 400
   }
   if(notice!=null)hide()
-  if(player==null && panel!=null && now<graceUntil)return 120
   if(player==null){hide();current=null;return 1200}
-  if(current?.sessionToken!=player.sessionToken)hide()
-  current=player
+  if(previous!=player.sessionToken)hide()
   if(!locked && foreground==player.packageName){hide();return 450}
   if(now>=collapseAt && !dragging)expanded=false
-  val state=player.playbackState
-  val metadata=player.metadata
+  val state=runCatching{player.playbackState}.getOrNull()
+  val metadata=if(locked)null else runCatching{player.metadata}.getOrNull()
   val info=metadata?.description
   val duration=metadata?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION) ?: 0L
   val wasLive=live
@@ -212,8 +255,9 @@ class IslandService:NotificationListenerService(){
    PlaybackState.STATE_PAUSED,PlaybackState.STATE_STOPPED -> false
    else -> wasLive
   }
-  val title=info?.title?.toString()?.takeIf {it.isNotBlank()} ?: player.packageName.substringAfterLast('.')
-  val artist=info?.subtitle?.toString().orEmpty()
+  val title=if(locked)"Media playback" else SecurityPolicy.safeText(info?.title).takeIf{it.isNotBlank()}
+   ?: SecurityPolicy.safeText(player.packageName.substringAfterLast('.'),80)
+  val artist=if(locked)"" else SecurityPolicy.safeText(info?.subtitle,500)
   val compact=expanded && prefs.getBoolean("compact",true)
   val signature=listOf(accentId,darkMode,compact,locked,IslandTap.active,player.sessionToken,large,expanded,bounds.width(),y,safeTop,cameraX)
   if(signature!=key){
@@ -227,7 +271,7 @@ class IslandService:NotificationListenerService(){
     contentDescription=if(live)"Pause" else "Play"
    }
   }
-  updateControls?.invoke(state,duration,now,info?.mediaId ?: title)
+  updateControls?.invoke(state,duration,now,info?.mediaId?.take(512) ?: title)
   // A lyric is a text update, not a change to the window or its input region.
   song?.let {if(it.text.toString()!=title)it.text=title}
   lyric?.let {if(it.text.toString()!=artist)it.text=artist}
@@ -235,17 +279,17 @@ class IslandService:NotificationListenerService(){
   val art=info?.iconBitmap
    ?: metadata?.getBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART)
    ?: metadata?.getBitmap(android.media.MediaMetadata.METADATA_KEY_ART)
-  val imageKey=listOf(info?.mediaId,title,info?.iconUri,art!=null)
+  val imageKey=listOf(info?.mediaId?.take(512),title,info?.iconUri?.toString()?.take(512),art!=null)
   if(imageKey!=coverKey){
    coverSlot?.let {updateCover(it,art)}
    coverKey=imageKey
   }
-  if(panel?.isAttachedToWindow==true)runCatching{snoozer.update(player)}
+  if(!locked && !isLocked() && authorized() && panel?.isAttachedToWindow==true)runCatching{snoozer.update(player)}
   return if(expanded)200L else 450L
  }
  private fun updateCover(slot:FrameLayout,art:Bitmap?){
   val side=slot.layoutParams.width
-  val cover=if(art!=null && !art.isRecycled) object:View(this){
+  val cover=if(art!=null && !art.isRecycled && art.width>0 && art.height>0 && art.width.toLong()*art.height<=4_000_000L) object:View(this){
    private val fill=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
     val scale=side.toFloat()/minOf(art.width,art.height)
     shader=BitmapShader(art,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP).apply {
@@ -268,7 +312,9 @@ class IslandService:NotificationListenerService(){
   val front=if(light)0xff121525.toInt() else Color.WHITE
   val secondary=if(light)0xff505669.toInt() else 0xffc7c9d8.toInt()
   val glow=if(light)accent else peach
-  val root=LinearLayout(this).apply {
+  val renderedToken=current?.sessionToken
+  val root=SecureLayout(this).apply {
+   if(Build.VERSION.SDK_INT>=34)setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
    orientation=LinearLayout.VERTICAL
    background=rounded(if(accentId==MONO && light)Color.WHITE else if(accentId==MONO)Color.BLACK else if(light)0xfffafaff.toInt() else if(expanded)0xff0f111c.toInt() else Color.BLACK,if(expanded && !compact) 30 else 24).apply{setStroke(dp(1),tintAlpha(glow,if(expanded)105 else 50))}
    if(compact)setPadding(dp(14),dp(12),dp(14),dp(5))
@@ -277,7 +323,10 @@ class IslandService:NotificationListenerService(){
    else if(large)setPadding(dp(9),dp(5),dp(9),dp(5))
    else setPadding(dp(7),dp(5),dp(7),dp(5))
    contentDescription="$title $artist"
-   setOnClickListener {performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);expanded=!expanded; collapseAt=SystemClock.elapsedRealtime()+7000;wake()}
+   if(!locked)setOnClickListener {
+    if(!canAct(this))return@setOnClickListener
+    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);expanded=!expanded;collapseAt=SystemClock.elapsedRealtime()+7000;wake()
+   }
   }
   val top=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
   root.addView(top)
@@ -349,8 +398,11 @@ class IslandService:NotificationListenerService(){
     val target=targetAt(length,value)
     val now=SystemClock.elapsedRealtime()
     collapseAt=now+7000
-    graceUntil=now+1200
-    current?.let {player ->
+    checkedPlayer(root,renderedToken,PlaybackState.ACTION_SEEK_TO)?.let {player ->
+     val meta=runCatching{player.metadata?.description}.getOrNull()
+     val actualTrack=meta?.mediaId?.take(512) ?: SecurityPolicy.safeText(meta?.title).takeIf{it.isNotBlank()}
+       ?: SecurityPolicy.safeText(player.packageName.substringAfterLast('.'),80)
+     if(actualTrack!=track || !canAct(root))return@let
      runCatching {player.transportControls.seekTo(target)}.onSuccess {
       pendingUntil=now+1200
       pendingPosition=target
@@ -390,30 +442,44 @@ class IslandService:NotificationListenerService(){
     }
    }
    val controls=LinearLayout(this).apply {gravity=Gravity.CENTER}
-   fun button(icon:Int,name:String,action:(MediaController.TransportControls)->Unit){
+   fun button(icon:Int,name:String,required:()->Long,action:(MediaController.TransportControls)->Unit){
     controls.addView(ImageButton(this).apply {
      setImageResource(icon);setColorFilter(front);setBackgroundColor(Color.TRANSPARENT)
      contentDescription=name
+     filterTouchesWhenObscured=true
      setOnClickListener {
       collapseAt=SystemClock.elapsedRealtime()+7000
-      graceUntil=SystemClock.elapsedRealtime()+1500
       pendingUntil=0L
-      current?.let {runCatching {action(it.transportControls)}};wake()
+      checkedPlayer(root,renderedToken,required())?.let {runCatching {action(it.transportControls)}};wake()
      }
     },dp(if(compact)62 else if(large)78 else 66),dp(if(compact)48 else if(large)64 else 50))
    }
-   button(android.R.drawable.ic_media_previous,"Previous"){it.skipToPrevious()}
+   button(android.R.drawable.ic_media_previous,"Previous",{PlaybackState.ACTION_SKIP_TO_PREVIOUS}){it.skipToPrevious()}
    button(if(live)android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-    if(live)"Pause" else "Play"){if(live)it.pause() else it.play()}
+    if(live)"Pause" else "Play",{if(live)PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE else PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE}){if(live)it.pause() else it.play()}
    middle=controls.getChildAt(1) as ImageButton
-   button(android.R.drawable.ic_media_next,"Next"){it.skipToNext()}
+   button(android.R.drawable.ic_media_next,"Next",{PlaybackState.ACTION_SKIP_TO_NEXT}){it.skipToNext()}
    root.addView(controls)
+   val timelineBind=bind
+   bind={state,duration,now,id->
+    timelineBind?.invoke(state,duration,now,id)
+    val mask=state?.actions ?: 0L
+    val needs=listOf(PlaybackState.ACTION_SKIP_TO_PREVIOUS,
+      (if(live)PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY) or PlaybackState.ACTION_PLAY_PAUSE,
+      PlaybackState.ACTION_SKIP_TO_NEXT)
+    for((i,required) in needs.withIndex()){
+     val control=controls.getChildAt(i)
+     val enabled=mask and required!=0L
+     if(control.isEnabled!=enabled){control.isEnabled=enabled;control.alpha=if(enabled)1f else .45f}
+    }
+   }
   }
   attachPanel(root,large,compact,locked,displayWidth,yPos,safeTop,cameraX)
   wave=bars;toggle=middle;updateControls=bind
   song=heading; lyric=subtitle; coverSlot=slot
  }
  private fun attachPanel(root:LinearLayout,large:Boolean,compact:Boolean,locked:Boolean,displayWidth:Int,yPos:Int,safeTop:Int,cameraX:Int){
+  if(locked!=isLocked() || !authorized())throw SecurityException("Island access changed")
   val tap=if(expanded && !locked)null else IslandTap.active?.getSystemService(WINDOW_SERVICE) as? WindowManager
   val layer=if(tap==null) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
@@ -421,7 +487,8 @@ class IslandService:NotificationListenerService(){
   val placement=IslandPlacement.place(displayWidth,desired,expanded,dp(12),cameraX,dp(96),dp(132),dp(116))
   val params=WindowManager.LayoutParams(placement.width,-2,
    layer,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_SECURE or
+    (if(locked)WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0),
    PixelFormat.TRANSLUCENT).apply {
     gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL
     x=placement.x
@@ -453,12 +520,13 @@ class IslandService:NotificationListenerService(){
   val light=expanded && !darkMode
   val front=if(light)0xff131622.toInt() else Color.WHITE
   val hue=if(light)accent else peach
-  val root=LinearLayout(this).apply{
+  val root=SecureLayout(this).apply{
+   if(Build.VERSION.SDK_INT>=34)setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
    orientation=LinearLayout.VERTICAL
    background=rounded(if(light && accentId==MONO)Color.WHITE else if(light)0xfffafaff.toInt() else Color.BLACK,24).apply{setStroke(dp(1),tintAlpha(hue,86))}
    if(expanded)setPadding(dp(15),dp(13),dp(15),dp(13))
    else setPadding(dp(10),0,dp(9),0)
-   setOnClickListener{expanded=!expanded;collapseAt=SystemClock.elapsedRealtime()+7000;wake()}
+   if(!locked)setOnClickListener{if(canAct(this)){expanded=!expanded;collapseAt=SystemClock.elapsedRealtime()+7000;wake()}}
   }
   val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
   val icon=ImageView(this).apply{
@@ -497,9 +565,13 @@ class IslandService:NotificationListenerService(){
      gravity=Gravity.CENTER;typeface=Typeface.DEFAULT_BOLD;background=rounded(color,22)
      filterTouchesWhenObscured=true
      setOnClickListener{
-      if(getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked)return@setOnClickListener
-      val latest=notice?:return@setOnClickListener
-      if(data.open!=latest.open || data.buttons!=latest.buttons || data.kind!=latest.kind)return@setOnClickListener
+      if(!canAct(root))return@setOnClickListener
+      modes.changed()
+      val latest=runCatching{modes.choose(SystemClock.elapsedRealtime(),false,this@IslandService.foreground){
+       activeNotifications?:emptyArray()
+      }}.getOrNull()
+      if(latest==null || data.sourceKey!=latest.sourceKey || data.open!=latest.open ||
+       data.buttons!=latest.buttons || data.kind!=latest.kind || !canAct(root)){wake();return@setOnClickListener}
       val target=if(name=="Open")latest.open else latest.buttons.firstOrNull{it.first==name}?.second
       runCatching{target?.send()}.onFailure{Toast.makeText(this@IslandService,"Open this in the original app.",0).show()}
       modes.changed();expanded=false;wake()

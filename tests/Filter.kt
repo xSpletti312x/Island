@@ -8,9 +8,13 @@ fun checkFilter(){
  for(category in listOf(null,"transport","service","msg","call","email","alarm")){
   fun bit(n:Int)=i and n!=0
   val result=MediaFilter.matches(bit(1),bit(2),pkg,if(bit(4))pkg else "foreign.app",bit(8),bit(16),bit(32),category)
-  val expected=(i==31 || (i==29 && pkg==square)) && category !in setOf("msg","call","email","alarm")
+  val expected=(i==31 || (i==29 && pkg==square)) && category=="transport"
   check(result==expected)
   count++
  }
- println("$count filter cases passed")
+ check(MediaFilter.matches(true,true,square,square,true,true,false,"service",true))
+ check(MediaFilter.matches(true,true,square,square,true,true,false,null,true))
+ check(!MediaFilter.matches(true,true,square,square,true,true,false,"msg",true))
+ check(!MediaFilter.matches(true,true,square,square,true,false,false,"service",true))
+ println("$count filter cases plus 4 verified media style checks passed")
 }

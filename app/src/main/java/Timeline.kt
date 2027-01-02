@@ -10,7 +10,7 @@ fun clockText(ms:Long):String {
 }
 fun positionAt(position:Long,stamp:Long,now:Long,speed:Float,duration:Long):Long {
  if(position<0)return -1
- val delta=if(stamp>0 && now>stamp)(now-stamp)*speed.toDouble() else 0.0
+ val delta=if(stamp>0 && now>stamp && speed.isFinite())(now-stamp)*speed.toDouble() else 0.0
  return (position+delta).toLong().coerceIn(0L,if(duration>0)duration else Long.MAX_VALUE)
 }
 fun targetAt(duration:Long,progress:Int)=

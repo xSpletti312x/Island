@@ -9,13 +9,13 @@ object Navigation {
  private val spaces=Regex("""[\s\u00a0\u202f]+""")
  data class Route(val title:String,val detail:String,val badge:String,val rank:Int)
  fun parse(maps:Boolean,category:Boolean,ongoing:Boolean,channelId:String,fields:List<String>,actions:List<String>):Route?{
-  if(!category && !maps)return null
+  if(!maps)return null
   val lines=fields.map{spaces.replace(it.take(250)," ").trim()}.filter{it.isNotBlank()}.distinct()
   val turn=lines.firstOrNull{direction.containsMatchIn(it)}
   val dist=distance.find(lines.joinToString(" "))?.value
   val exit=actions.any{stop.containsMatchIn(it)}
   val navChannel=channel.containsMatchIn(channelId)
-  if(!category && !exit && !(ongoing && (navChannel || dist!=null || turn!=null)) &&
+  if(!category && !exit && !(ongoing && (navChannel || (dist!=null && turn!=null))) &&
      !(navChannel && (dist!=null || turn!=null)))return null
   val title=turn ?: lines.firstOrNull{!distance.matches(it)} ?: "Navigation"
   val detail=lines.filter{it!=title}.take(2).joinToString(" · ").ifBlank{if(maps)"Google Maps" else "Route active"}

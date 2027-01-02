@@ -19,7 +19,7 @@ class MediaSnoozer(private val service:NotificationListenerService) {
   if(service.prefs.getString("filterStatusEn","")!=text)
    service.prefs.edit().putString("filterStatusEn",text).apply()
  }
- fun reset(){observed=null;checkAfter=0;pending=null;attempts.clear()}
+ fun reset(){observed=null;checkAfter=0;pending=null;attempts.clear();lastRequest=-MediaFilter.INTERVAL}
  fun posted(n:StatusBarNotification){
   if(service.prefs.getBoolean("filter",false) && n.notification.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION)==true)
    checkAfter=0
@@ -35,10 +35,10 @@ class MediaSnoozer(private val service:NotificationListenerService) {
  }
  fun update(player:MediaController) {
   val prefs=service.prefs
-  if(!prefs.getBoolean("filter",false)){observed=null;return}
+  if(!prefs.getBoolean("filter",false)){reset();return}
   val all=prefs.getBoolean("filterAll",true)
   val now=SystemClock.elapsedRealtime()
-  if(now<checkAfter && observed==player.sessionToken)return
+  if(now-lastRequest<15000L || (now<checkAfter && observed==player.sessionToken))return
   observed=player.sessionToken
   checkAfter=now+8000
   if(!all && player.packageName!=MediaFilter.SQUARE){report("Only Square is selected.");return}
@@ -47,9 +47,11 @@ class MediaSnoozer(private val service:NotificationListenerService) {
    val target=service.activeNotifications?.firstOrNull { sbn ->
     if(sbn.packageName!=player.packageName)return@firstOrNull false
     val n=sbn.notification
+    if(n.visibility==Notification.VISIBILITY_SECRET)return@firstOrNull false
     MediaFilter.matches(true,all,player.packageName,sbn.packageName,
      sbn.user==android.os.Process.myUserHandle(),token(n)==player.sessionToken,
-     n.flags and Notification.FLAG_GROUP_SUMMARY!=0,n.category)
+     n.flags and Notification.FLAG_GROUP_SUMMARY!=0,n.category,
+     n.extras?.getString(Notification.EXTRA_TEMPLATE) in setOf("android.app.Notification\$MediaStyle","android.app.Notification\$DecoratedMediaCustomViewStyle"))
    }
    if(target==null){
     if(now-lastRequest>MediaFilter.INTERVAL)report("No matching media card found.")

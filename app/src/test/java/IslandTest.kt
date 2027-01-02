@@ -8,4 +8,5 @@ class IslandTest {
  @Test fun sessionPriority() = checkSelection()
  @Test fun timeline() = checkTimelineTest()
  @Test fun noticeActions() = checkActions()
+ @Test fun securityPolicy() = checkSecurityPolicy()
 }

@@ -12,5 +12,7 @@ fun checkTimelineTest(){
  check(targetAt(240000,5000)==120000L)
  check(targetAt(240000,11000)==240000L)
  check(targetAt(240000,-1)==0L)
- println("11 checks passed")
+ check(positionAt(10000,1000,5000,Float.NaN,60000)==10000L)
+ check(positionAt(10000,1000,5000,Float.POSITIVE_INFINITY,60000)==10000L)
+ println("13 timeline checks passed")
 }
